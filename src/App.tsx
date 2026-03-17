@@ -20,6 +20,7 @@ export default function App() {
   const [userData, setUserData] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [isSetupNeeded, setIsSetupNeeded] = useState(false);
+  const [isSystemLocked, setIsSystemLocked] = useState(false);
   const [error, setError] = useState<string | null>(null);
   
   // Direct Admin Login States
@@ -58,6 +59,11 @@ export default function App() {
               };
               setUserData(adminUser);
               setUser(currentUser);
+              
+              // If setup is not complete, allow Direct Admin to do it
+              if (!setupComplete) {
+                setIsSetupNeeded(true);
+              }
             } else {
               // Anonymous but no session document found
               await signOut(auth);
@@ -89,22 +95,29 @@ export default function App() {
                 setUserData(null);
                 setUser(null);
               } else {
-                // Update UID and status if first time or "Chờ kích hoạt"
-                const updates: any = {
-                  lastLogin: new Date().toISOString(),
-                  displayName: currentUser.displayName || existingData.displayName
-                };
+                // If setup is NOT complete, only allow Admin/Manager
+                if (!setupComplete && existingData.role !== 'Admin' && existingData.role !== 'Quản lý') {
+                  setIsSystemLocked(true);
+                  setUser(currentUser);
+                  setUserData(existingData);
+                } else {
+                  // Update UID and status if first time or "Chờ kích hoạt"
+                  const updates: any = {
+                    lastLogin: new Date().toISOString(),
+                    displayName: currentUser.displayName || existingData.displayName
+                  };
 
-                if (!existingData.uid || existingData.status === 'Chờ kích hoạt') {
-                  updates.uid = currentUser.uid;
-                  updates.status = 'Đang làm việc';
+                  if (!existingData.uid || existingData.status === 'Chờ kích hoạt') {
+                    updates.uid = currentUser.uid;
+                    updates.status = 'Đang làm việc';
+                  }
+
+                  await updateDoc(userRef, updates);
+                  
+                  setUserData({ ...existingData, ...updates });
+                  setUser(currentUser);
+                  setIsSetupNeeded(!setupComplete && (existingData.role === 'Quản lý' || existingData.role === 'Admin'));
                 }
-
-                await updateDoc(userRef, updates);
-                
-                setUserData({ ...existingData, ...updates });
-                setUser(currentUser);
-                setIsSetupNeeded(!setupComplete && (existingData.role === 'Quản lý' || existingData.role === 'Admin'));
               }
             } else {
               // Not in whitelist. Check if this is the first user ever
@@ -130,15 +143,17 @@ export default function App() {
               }
             }
           } catch (err: any) {
-          console.error("Auth error:", err);
-          setError("Đã xảy ra lỗi khi xác thực tài khoản.");
+            console.error("Auth error:", err);
+            setError("Đã xảy ra lỗi khi xác thực tài khoản.");
+          }
         }
+      } else {
+        setUser(null);
+        setUserData(null);
+        setIsSetupNeeded(false);
+        setIsSystemLocked(false);
       }
-    } else {
-      setUser(null);
-      setUserData(null);
-    }
-    setLoading(false);
+      setLoading(false);
   });
 
     return () => unsubscribe();
@@ -233,9 +248,34 @@ export default function App() {
     return (
       <SetupWizard 
         userId={user.uid}
-        userEmail={user.email || ''}
-        onComplete={() => setIsSetupNeeded(false)}
+        userEmail={user.email || 'admin@system.local'}
+        onComplete={() => {
+          setIsSetupNeeded(false);
+          window.location.reload(); // Reload to refresh all states
+        }}
       />
+    );
+  }
+
+  if (isSystemLocked && user) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 p-4">
+        <div className="bg-white p-8 rounded-2xl shadow-sm border border-slate-200 text-center max-w-md w-full">
+          <div className="w-16 h-16 bg-amber-100 text-amber-600 rounded-full flex items-center justify-center mx-auto mb-4">
+            <ShieldAlert className="w-8 h-8" />
+          </div>
+          <h1 className="text-2xl font-bold text-slate-900 mb-2">Hệ Thống Đang Cấu Hình</h1>
+          <p className="text-slate-500 mb-6">
+            Hệ thống hiện đang trong quá trình thiết lập ban đầu. Vui lòng quay lại sau khi Quản trị viên hoàn tất cài đặt.
+          </p>
+          <button
+            onClick={handleLogout}
+            className="w-full bg-slate-100 hover:bg-slate-200 text-slate-600 font-medium py-2.5 px-4 rounded-lg transition-colors flex items-center justify-center"
+          >
+            <LogOut className="w-5 h-5 mr-2" /> Đăng xuất
+          </button>
+        </div>
+      </div>
     );
   }
 

@@ -24,6 +24,9 @@ export default function Settings({ user }: { user: User }) {
   // Custom UI states for messages and confirmation
   const [message, setMessage] = useState<{ type: 'success' | 'error' | 'info', text: React.ReactNode } | null>(null);
   const [showConfirm, setShowConfirm] = useState(false);
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [resetConfirmationText, setResetConfirmationText] = useState('');
+  const [isResetting, setIsResetting] = useState(false);
 
   useEffect(() => {
     const fetchSettings = async () => {
@@ -250,6 +253,55 @@ export default function Settings({ user }: { user: User }) {
     }
   };
 
+  const handleResetSystem = async () => {
+    if (resetConfirmationText !== 'RESET') {
+      setMessage({ type: 'error', text: "Vui lòng nhập 'RESET' để xác nhận." });
+      return;
+    }
+
+    setIsResetting(true);
+    setMessage({ type: 'info', text: "Đang xóa dữ liệu hệ thống..." });
+
+    try {
+      const collectionsToDelete = ['users', 'tasks', 'records', 'invoices', 'settings', 'internal_config', 'admin_sessions'];
+      
+      // Note: In a real production app, you might want to call a Cloud Function to delete collections recursively.
+      // Here we will delete the main configuration documents to trigger the setup wizard.
+      
+      const docsToDelete = [
+        doc(db, 'internal_config', 'setup_complete'),
+        doc(db, 'internal_config', 'admin_auth'),
+        doc(db, 'settings', 'general')
+      ];
+
+      for (const d of docsToDelete) {
+        await setDoc(d, {}, { merge: false }); // Clear content
+        // Or actually delete the document
+        // await deleteDoc(d); 
+      }
+      
+      // Specifically delete setup_complete to trigger wizard
+      const { deleteDoc } = await import('firebase/firestore');
+      await deleteDoc(doc(db, 'internal_config', 'setup_complete'));
+      await deleteDoc(doc(db, 'internal_config', 'admin_auth'));
+      await deleteDoc(doc(db, 'settings', 'general'));
+
+      localStorage.removeItem('googleAdminToken');
+      setMessage({ type: 'success', text: "Đã reset hệ thống thành công. Bạn sẽ được đăng xuất sau vài giây..." });
+      
+      setTimeout(() => {
+        window.location.reload();
+      }, 3000);
+
+    } catch (error: any) {
+      console.error("Reset error:", error);
+      setMessage({ type: 'error', text: "Lỗi khi reset hệ thống: " + error.message });
+    } finally {
+      setIsResetting(false);
+      setShowResetConfirm(false);
+    }
+  };
+
   if (isLoading && !isAdminLoggedIn && !isCreatingStorage) {
     return (
       <div className="flex justify-center items-center h-64">
@@ -303,6 +355,53 @@ export default function Settings({ user }: { user: User }) {
                 className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-medium transition-colors"
               >
                 Đồng ý tạo
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reset Confirmation Modal */}
+      {showResetConfirm && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[60] p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-6 border-2 border-red-500 animate-in zoom-in duration-200">
+            <div className="flex items-center text-red-600 font-bold mb-4">
+              <AlertCircle className="w-6 h-6 mr-2" />
+              CẢNH BÁO NGUY HIỂM
+            </div>
+            <p className="text-slate-600 mb-4 text-sm">
+              Hành động này sẽ <strong>xóa sạch cấu hình hệ thống</strong> và đưa ứng dụng về trạng thái cài đặt ban đầu. Bạn sẽ phải thực hiện lại quy trình Setup Wizard.
+            </p>
+            <div className="mb-6">
+              <label className="block text-xs font-bold text-slate-500 uppercase mb-2">
+                Nhập chữ <span className="text-red-600">RESET</span> để xác nhận
+              </label>
+              <input 
+                type="text"
+                value={resetConfirmationText}
+                onChange={(e) => setResetConfirmationText(e.target.value)}
+                placeholder="RESET"
+                className="w-full border-2 border-slate-200 rounded-lg px-4 py-2 focus:border-red-500 focus:outline-none font-bold text-center"
+              />
+            </div>
+            <div className="flex justify-end gap-3">
+              <button 
+                onClick={() => {
+                  setShowResetConfirm(false);
+                  setResetConfirmationText('');
+                }}
+                disabled={isResetting}
+                className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg font-medium transition-colors disabled:opacity-50"
+              >
+                Hủy bỏ
+              </button>
+              <button 
+                onClick={handleResetSystem}
+                disabled={isResetting || resetConfirmationText !== 'RESET'}
+                className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg font-medium transition-colors disabled:opacity-50 flex items-center"
+              >
+                {isResetting ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <AlertCircle className="w-4 h-4 mr-2" />}
+                Xác nhận Xóa sạch & Cài lại
               </button>
             </div>
           </div>
@@ -449,6 +548,31 @@ export default function Settings({ user }: { user: User }) {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {user.role === 'Admin' && (
+        <div className="bg-red-50 rounded-xl shadow-sm border border-red-100 overflow-hidden mt-6">
+          <div className="p-4 border-b border-red-100 bg-red-100/50">
+            <h2 className="text-lg font-semibold text-red-800 flex items-center">
+              <AlertCircle className="w-5 h-5 mr-2 text-red-600" />
+              Khu vực nguy hiểm
+            </h2>
+          </div>
+          <div className="p-6">
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+              <div>
+                <h3 className="font-bold text-red-900">Reset & Cấu hình lại hệ thống</h3>
+                <p className="text-sm text-red-700/70">Xóa toàn bộ cấu hình, tài khoản và dữ liệu để bắt đầu lại từ đầu.</p>
+              </div>
+              <button 
+                onClick={() => setShowResetConfirm(true)}
+                className="bg-red-600 hover:bg-red-700 text-white px-6 py-2.5 rounded-lg font-bold transition-all flex items-center shadow-lg shadow-red-200 shrink-0"
+              >
+                <LogOut className="w-5 h-5 mr-2" /> Reset Ngay
+              </button>
+            </div>
           </div>
         </div>
       )}

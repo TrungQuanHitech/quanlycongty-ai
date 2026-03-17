@@ -57,7 +57,8 @@ export default function SetupWizard({ onComplete, userEmail, userId }: SetupWiza
       // 4. Mark Setup as Complete
       await setDoc(doc(db, 'internal_config', 'setup_complete'), {
         completedAt: serverTimestamp(),
-        completedBy: userId
+        completedBy: userId,
+        companyName: companyName // Save company name here too for quick access
       });
 
       onComplete();
